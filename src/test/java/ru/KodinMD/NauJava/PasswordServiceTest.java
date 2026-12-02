@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.security.access.AccessDeniedException;
 import ru.KodinMD.NauJava.entity.GeneratedPassword;
 import ru.KodinMD.NauJava.entity.GenerationAlgorithm;
 import ru.KodinMD.NauJava.entity.GenerationHistory;
@@ -52,9 +53,11 @@ public class PasswordServiceTest {
                 login, login + "@test.ru", algorithm.getName(), 12, "Gmail");
         Assertions.assertTrue(userRepository.findByLogin(login).isPresent());
         Assertions.assertTrue(passwordRepository.findById(password.getId()).isPresent());
-        Assertions.assertEquals(12, password.getSecretValue().length());
-        Assertions.assertTrue(password.getSecretValue().chars()
+        String secret = passwordService.reveal(password.getId(), login);
+        Assertions.assertEquals(12, secret.length());
+        Assertions.assertTrue(secret.chars()
                 .allMatch(symbol -> ALPHABET.indexOf(symbol) >= 0));
+        Assertions.assertNotEquals(secret, password.getSecretValue());
         List<GenerationHistory> history = historyRepository.findByPasswordIdOrderByIdAsc(password.getId());
         Assertions.assertEquals(1, history.size());
         Assertions.assertEquals(HistoryAction.GENERATED, history.get(0).getAction());
@@ -74,12 +77,27 @@ public class PasswordServiceTest {
         String login = UUID.randomUUID().toString();
         GeneratedPassword password = passwordService.createUserWithFirstPassword(
                 login, login + "@test.ru", algorithm.getName(), 12, "Gmail");
-        GeneratedPassword updated = passwordService.regenerate(password.getId(), 20);
+        GeneratedPassword updated = passwordService.regenerate(password.getId(), login, 20);
         Assertions.assertEquals(20, updated.getLength());
-        Assertions.assertEquals(20, updated.getSecretValue().length());
-        List<GenerationHistory> history = passwordService.getHistory(password.getId());
+        Assertions.assertEquals(20, passwordService.reveal(password.getId(), login).length());
+        List<GenerationHistory> history = passwordService.getHistory(password.getId(), login);
         Assertions.assertEquals(2, history.size());
         Assertions.assertEquals(HistoryAction.GENERATED, history.get(0).getAction());
         Assertions.assertEquals(HistoryAction.REGENERATED, history.get(1).getAction());
+    }
+    @Test
+    void testForeignPassword() {
+        GenerationAlgorithm algorithm = createAlgorithm();
+        String login = UUID.randomUUID().toString();
+        String stranger = UUID.randomUUID().toString();
+        GeneratedPassword password = passwordService.createUserWithFirstPassword(
+                login, login + "@test.ru", algorithm.getName(), 12, "Gmail");
+        Assertions.assertThrows(AccessDeniedException.class,
+                () -> passwordService.reveal(password.getId(), stranger));
+        Assertions.assertThrows(AccessDeniedException.class,
+                () -> passwordService.regenerate(password.getId(), stranger, 20));
+        Assertions.assertThrows(AccessDeniedException.class,
+                () -> passwordService.getHistory(password.getId(), stranger));
+        Assertions.assertEquals(12, passwordService.reveal(password.getId(), login).length());
     }
 }

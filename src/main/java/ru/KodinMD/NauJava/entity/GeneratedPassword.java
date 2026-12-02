@@ -1,4 +1,5 @@
 package ru.KodinMD.NauJava.entity;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 
 import java.time.LocalDateTime;
@@ -12,6 +13,7 @@ public class GeneratedPassword {
     private Long id;
     @Column(nullable = false,length = 100)
     private String label;
+    @JsonIgnore
     @Column(name = "secret_value",nullable = false,length = 512)
     private String secretValue;
     @Column(nullable = false)

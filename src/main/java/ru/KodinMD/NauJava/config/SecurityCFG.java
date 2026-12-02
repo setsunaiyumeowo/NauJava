@@ -19,6 +19,7 @@ public class SecurityCFG {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers("/registration", "/login", "/error").permitAll()
                         .requestMatchers("/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**").hasRole("ADMIN")
+                        .requestMatchers("/api/**", "/actuator/**", "/custom/reports/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .csrf(csrf -> csrf.ignoringRequestMatchers("/custom/reports/**"))
                 .formLogin(form -> form

@@ -3,9 +3,11 @@ package ru.KodinMD.NauJava.service;
 import jakarta.annotation.PostConstruct;
 import jakarta.transaction.Transactional;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import ru.KodinMD.NauJava.config.AppInfoCFG;
 import ru.KodinMD.NauJava.entity.*;
+import ru.KodinMD.NauJava.exception.ResourceNotFoundException;
 import ru.KodinMD.NauJava.repo.GeneratedPasswordRepository;
 import ru.KodinMD.NauJava.repo.AppUserRepository;
 import ru.KodinMD.NauJava.repo.GenerationAlgorithmRepository;
@@ -23,15 +25,17 @@ public class PasswordServiceImpl implements PasswordService {
     private final GenerationHistoryRepository historyRepository;
     private final AppUserRepository userRepository;
     private final AppInfoCFG appInfo;
+    private final EncryptionService encryptionService;
     private final SecureRandom random = new SecureRandom();
 
     @Autowired
-    public PasswordServiceImpl(AppUserRepository userRepository, GenerationAlgorithmRepository algorithmRepository, GeneratedPasswordRepository passwordRepository, GenerationHistoryRepository historyRepository, AppInfoCFG appInfo){
+    public PasswordServiceImpl(AppUserRepository userRepository, GenerationAlgorithmRepository algorithmRepository, GeneratedPasswordRepository passwordRepository, GenerationHistoryRepository historyRepository, AppInfoCFG appInfo, EncryptionService encryptionService){
         this.userRepository = userRepository;
         this.algorithmRepository = algorithmRepository;
         this.historyRepository = historyRepository;
         this.passwordRepository = passwordRepository;
         this.appInfo = appInfo;
+        this.encryptionService = encryptionService;
     }
     @PostConstruct
     public void init(){
@@ -62,18 +66,36 @@ public class PasswordServiceImpl implements PasswordService {
     }
     @Override
     @Transactional
-    public GeneratedPassword regenerate(Long passwordId,int newLength){
-        GeneratedPassword password = passwordRepository.findById(passwordId).orElseThrow(() -> new IllegalArgumentException("Password not found: " + passwordId));
+    public GeneratedPassword regenerate(Long passwordId, String userLogin, int newLength){
+        GeneratedPassword password = getOwned(passwordId, userLogin);
         validateLength(newLength);
         password.setLength(newLength);
-        password.setSecretValue(buildPassword(newLength, password.getAlgorithm().getAlphabet()));
+        password.setSecretValue(encryptionService.encrypt(buildPassword(newLength, password.getAlgorithm().getAlphabet())));
         passwordRepository.save(password);
         saveHistory(password, HistoryAction.REGENERATED);
         return password;
     }
     @Override
-    public List<GenerationHistory> getHistory(Long passwordId) {
+    public List<GenerationHistory> getHistory(Long passwordId, String userLogin) {
+        getOwned(passwordId, userLogin);
         return historyRepository.findByPasswordIdOrderByIdAsc(passwordId);
+    }
+    @Override
+    public GeneratedPassword getOwned(Long passwordId, String userLogin){
+        GeneratedPassword password = passwordRepository.findById(passwordId)
+                .orElseThrow(() -> new ResourceNotFoundException("Password not found: " + passwordId));
+        if (!password.getUser().getLogin().equals(userLogin)){
+            throw new AccessDeniedException("Access denied to password: " + passwordId);
+        }
+        return password;
+    }
+    @Override
+    public String reveal(Long passwordId, String userLogin){
+        return encryptionService.decrypt(getOwned(passwordId, userLogin).getSecretValue());
+    }
+    @Override
+    public List<GeneratedPassword> findByOwner(String userLogin){
+        return passwordRepository.findByUserLogin(userLogin);
     }
 
     private GeneratedPassword createPassword(AppUser user, String algorithmName, int length, String label) {
@@ -86,7 +108,7 @@ public class PasswordServiceImpl implements PasswordService {
         password.setAlgorithm(algorithm);
         password.setLabel(label);
         password.setLength(length);
-        password.setSecretValue(buildPassword(length, algorithm.getAlphabet()));
+        password.setSecretValue(encryptionService.encrypt(buildPassword(length, algorithm.getAlphabet())));
         password.setCreatedAt(LocalDateTime.now());
         passwordRepository.save(password);
 

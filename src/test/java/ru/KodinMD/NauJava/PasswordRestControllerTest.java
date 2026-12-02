@@ -81,6 +81,17 @@ class PasswordRestControllerTest {
                 .body("message", Matchers.equalTo("User not found: " + unknown));
     }
     @Test
+    void testFindByForeignUserLogin(){
+        String stranger = UUID.randomUUID().toString();
+        userService.addUser(stranger, stranger + "@test.ru", PASSWORD);
+        authorized()
+                .queryParam("login", stranger)
+                .when().get("/custom/passwords/findByUserLogin")
+                .then()
+                .statusCode(403)
+                .body("message", Matchers.equalTo("Access denied to passwords of user: " + stranger));
+    }
+    @Test
     void testFindByUserLoginWithoutParameter(){
         authorized()
                 .when().get("/custom/passwords/findByUserLogin")
@@ -163,5 +174,28 @@ class PasswordRestControllerTest {
                 .then()
                 .statusCode(302)
                 .header("Location", Matchers.endsWith("/login"));
+    }
+    @Test
+    void testPasswordValueIsHidden(){
+        authorized()
+                .queryParam("login", login)
+                .when().get("/custom/passwords/findByUserLogin")
+                .then()
+                .statusCode(200)
+                .body("[0].secretValue", Matchers.nullValue());
+    }
+    @Test
+    void testRepositoryApiForbiddenForUser(){
+        authorized()
+                .when().get("/api/passwords")
+                .then()
+                .statusCode(403);
+    }
+    @Test
+    void testReportsForbiddenForUser(){
+        authorized()
+                .when().get("/custom/reports/1")
+                .then()
+                .statusCode(403);
     }
 }
